@@ -12,21 +12,30 @@ BIN_DIR = bin
 SRC_DIR = src
 
 # Fontes comuns
-COMMON_SRC = $(SRC_DIR)/common/csr_matrix.c $(SRC_DIR)/common/utils.c
+COMMON_SRC = $(SRC_DIR)/common/csr_matrix.c $(SRC_DIR)/common/utils.c $(SRC_DIR)/common/env.c
 
-# Versão Sequencial
-SEQ_SRC = $(SRC_DIR)/seq/main_seq.c
-SEQ_BIN = $(BIN_DIR)/gauss_jacobi_seq
+# Executável e métodos disponíveis
+METHOD_SRC = $(SRC_DIR)/methods/gauss_jacobi_seq.c
+PROGRAM_SRC = $(SRC_DIR)/main.c $(COMMON_SRC) $(METHOD_SRC)
+PROGRAM_BIN = $(BIN_DIR)/gauss_jacobi_seq
+MATRICES = $(addprefix data/,bcsstk21.mtx memplus.mtx s3dkq4m2.mtx thermal2.mtx)
 
-.PHONY: all seq dirs clean
+.PHONY: all data dirs clean
 
-all: seq
+all: $(PROGRAM_BIN)
+
+data: $(MATRICES)
+
+data/%.mtx: data/%.mtx.gz
+	@tmp=$$(mktemp "$@.XXXXXX") && \
+	trap 'rm -f "$$tmp"' EXIT && \
+	gzip -dc "$<" > "$$tmp" && mv "$$tmp" "$@"
 
 dirs:
 	@mkdir -p $(BIN_DIR) output errors results
 
-seq: dirs
-	$(CC) $(CFLAGS) $(SEQ_SRC) $(COMMON_SRC) -o $(SEQ_BIN) $(LDFLAGS)
+$(PROGRAM_BIN): $(PROGRAM_SRC) $(wildcard include/*.h) | dirs
+	$(CC) $(CFLAGS) $(PROGRAM_SRC) -o $@ $(LDFLAGS)
 
 clean:
 	rm -rf $(BIN_DIR)

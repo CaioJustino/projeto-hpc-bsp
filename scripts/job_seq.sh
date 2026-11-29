@@ -12,7 +12,7 @@
 
 mkdir -p output errors results bin
 
-make seq
+make
 
 # Parâmetros Globais do Experimento
 NUM_RUNS=10

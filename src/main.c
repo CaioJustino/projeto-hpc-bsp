@@ -3,84 +3,62 @@
 #include <string.h>
 #include <math.h>
 #include "csr_matrix.h"
+#include "env.h"
+#include "methods.h"
 #include "utils.h"
 
 #define DEFAULT_MAX_ITER 5000
 #define DEFAULT_NUM_RUNS 10
 #define DEFAULT_TOL 0.0
 
+typedef struct {
+    Solver solve;
+    const char *label;
+    const char *csv_path;
+} Method;
 
-
-/*
-    * Função gauss_jacobi_seq: Executa o método iterativo de Gauss-Jacobi de forma sequencial.
-
-    * Parâmetros:
-        - A: Ponteiro para a matriz esparsa CSR.
-        - b: Vetor de termos independentes.
-        - x: Vetor solução inicial (atualizado com o resultado final ao término).
-        - next: Vetor auxiliar para armazenar os valores da próxima iteração.
-        - max_iter: Número máximo de iterações permitidas.
-        - tol: Tolerância mínima para o critério de parada (se <= 0.0, executa todas as iterações).
-        - final_diff: Ponteiro de saída que recebe o resíduo final |x^(k+1) - x^(k)|.
-
-    * Retorna:
-        - Quantidade total de iterações executadas.
-*/
-int gauss_jacobi_seq(const CSRMatrix *A, const double *b, double *x, double *next,
-                     int max_iter, double tol, double *final_diff) {
-    int N = A->num_rows;
-    double max_diff = 0.0;
-    int iter = 0;
-
-    while (iter < max_iter) {
-        max_diff = 0.0;
-
-        for (int i = 0; i < N; i++) {
-            double sum = 0.0;
-
-            for (int k = A->row_ptr[i]; k < A->row_ptr[i + 1]; k++) {
-                int j = A->col_idx[k];
-                if (i != j) {
-                    sum += A->values[k] * x[j];
-                }
-            }
-
-            next[i] = (b[i] - sum) / A->diag[i];
-
-            double diff = fabs(next[i] - x[i]);
-            if (diff > max_diff) {
-                max_diff = diff;
-            }
-        }
-
-        for (int i = 0; i < N; i++) {
-            x[i] = next[i];
-        }
-        iter++;
-
-        if (tol > 0.0 && max_diff < tol) {
-            break;
-        }
-    }
-
-    *final_diff = max_diff;
-    return iter;
-}
+static const Method methods[] = {
+    [0] = {gauss_jacobi_seq, "SEQUENCIAL", "results/results_seq.csv"}
+};
 
 int main(int argc, char *argv[]) {
-    if (argc < 2) {
-        printf("Uso: %s <arquivo.mtx> [num_execucoes] [max_iter] [tol]\n", argv[0]);
+    int method_id = 0;
+    const char *matrix_path;
+    EnvSelectionStatus selection = read_env_selection(&method_id, &matrix_path);
+    if (selection == ENV_SELECTION_INVALID) {
         return 1;
     }
 
-    int num_runs = (argc >= 3 && atoi(argv[2]) > 0) ? atoi(argv[2]) : DEFAULT_NUM_RUNS;
-    int max_iter = (argc >= 4 && atoi(argv[3]) > 0) ? atoi(argv[3]) : DEFAULT_MAX_ITER;
-    double tol   = (argc >= 5) ? atof(argv[4]) : DEFAULT_TOL;
+    int first_option = 1;
+    int default_num_runs = 1;
+    if (selection == ENV_SELECTION_ABSENT) {
+        if (argc < 2) {
+            fprintf(stderr, "Uso: METHOD=0 MATRIX=<id> %s [num_execucoes] [max_iter] [tol]\n", argv[0]);
+            fprintf(stderr, "  ou: %s <arquivo.mtx> [num_execucoes] [max_iter] [tol]\n", argv[0]);
+            return 1;
+        }
+        matrix_path = argv[1];
+        first_option = 2;
+        default_num_runs = DEFAULT_NUM_RUNS;
+    }
+
+    const size_t method_count = sizeof(methods) / sizeof(methods[0]);
+    if ((size_t)method_id >= method_count || !methods[method_id].solve) {
+        fprintf(stderr, "Erro: METHOD=%d não corresponde a um método disponível.\n", method_id);
+        return 1;
+    }
+    const Method *method = &methods[method_id];
+
+    int num_runs = (argc > first_option) ? atoi(argv[first_option]) : default_num_runs;
+    int max_iter = (argc > first_option + 1) ? atoi(argv[first_option + 1]) : DEFAULT_MAX_ITER;
+    double tol = (argc > first_option + 2) ? atof(argv[first_option + 2]) : DEFAULT_TOL;
+    if (num_runs <= 0) num_runs = default_num_runs;
+    if (max_iter <= 0) max_iter = DEFAULT_MAX_ITER;
 
     printf("=================================================================\n");
-    printf("INICIALIZAÇÃO DO MÉTODO DE GAUSS-JACOBI (SEQUENCIAL)\n");
+    printf("INICIALIZAÇÃO DO MÉTODO DE GAUSS-JACOBI (%s)\n", method->label);
     printf("=================================================================\n");
-    printf("Matriz Alvo: %s | Repetições: %d | Teto de Iterações: %d\n", argv[1], num_runs, max_iter);
+    printf("Matriz Alvo: %s | Repetições: %d | Teto de Iterações: %d\n", matrix_path, num_runs, max_iter);
     if (tol > 0.0) {
         printf("Critério de Parada: Tolerância residual <= %.1e\n", tol);
     } else {
@@ -93,7 +71,7 @@ int main(int argc, char *argv[]) {
     */
     CSRMatrix A;
     double t_load_start = get_time_sec();
-    if (load_matrix_market_csr(argv[1], &A) != 0) {
+    if (load_matrix_market_csr(matrix_path, &A) != 0) {
         return 1;
     }
     double t_load_end = get_time_sec();
@@ -150,7 +128,7 @@ int main(int argc, char *argv[]) {
         memset(x, 0, n_size * sizeof(double));
 
         double t_start = get_time_sec();
-        last_iter = gauss_jacobi_seq(&A, b, x, next, max_iter, tol, &last_max_diff);
+        last_iter = method->solve(&A, b, x, next, max_iter, tol, &last_max_diff);
         double t_end = get_time_sec();
 
         run_times[run] = t_end - t_start;
@@ -200,8 +178,8 @@ int main(int argc, char *argv[]) {
         snprintf(status_str, sizeof(status_str), "CONCLUÍDO (%d ITERAÇÕES)", last_iter);
     }
 
-    printf("\nRESULTADOS CONSOLIDADOS (SEQUENCIAL - %d EXECUÇÕES)\n", num_runs);
-    printf("Matriz avaliada: %s\n", argv[1]);
+    printf("\nRESULTADOS CONSOLIDADOS (%s - %d EXECUÇÕES)\n", method->label, num_runs);
+    printf("Matriz avaliada: %s\n", matrix_path);
     printf("Status da convergência: %s\n", status_str);
     printf("Dimensão da matriz (N): %d\n", N);
     printf("Elementos não-nulos: %d (Densidade: %.4f%%)\n", A.nnz, ((double)A.nnz / ((double)N * N)) * 100.0);
@@ -228,13 +206,13 @@ int main(int argc, char *argv[]) {
     /*
         6. Salvamento dos Resultados Consolidados em CSV.
     */
-    FILE *f_csv = fopen("results/results_seq.csv", "r");
+    FILE *f_csv = fopen(method->csv_path, "r");
     int write_header = (f_csv == NULL);
     if (f_csv) {
         fclose(f_csv);
     }
 
-    f_csv = fopen("results/results_seq.csv", "a");
+    f_csv = fopen(method->csv_path, "a");
     if (f_csv) {
         if (write_header) {
             fprintf(f_csv, "matriz,dimensao,nnz,densidade_pct,repeticoes,iteracoes,max_iter,convergencia,"
@@ -242,7 +220,7 @@ int main(int argc, char *argv[]) {
                            "tempo_solver_acumulado_s,tempo_total_s,tempo_medio_iter_ms,mflops,residuo_final,erro_max_solucao\n");
         }
         fprintf(f_csv, "%s,%d,%d,%.6f,%d,%d,%d,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.2f,%.10e,%.10e\n",
-                argv[1], N, A.nnz, ((double)A.nnz / ((double)N * N)) * 100.0,
+                matrix_path, N, A.nnz, ((double)A.nnz / ((double)N * N)) * 100.0,
                 num_runs, last_iter, max_iter, status_str,
                 load_time, mean_time, std_time, min_time, max_time,
                 sum_time, load_time + mean_time, mean_iter_ms, mean_mflops, last_max_diff, last_sol_error);
