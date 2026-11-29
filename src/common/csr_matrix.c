@@ -75,7 +75,7 @@ int load_matrix_market_csr(const char *filename, CSRMatrix *mat) {
 
         if (is_symmetric && r != c) {
             coo_r[actual_nnz] = c;
-            coo_r[actual_nnz] = r;
+            coo_c[actual_nnz] = r;
             coo_v[actual_nnz] = v;
             actual_nnz++;
         }

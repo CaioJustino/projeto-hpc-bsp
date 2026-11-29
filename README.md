@@ -4,7 +4,7 @@ O presente projeto designa a implementação modular e análise de desempenho do
 
 Projeto desenvolvido para a disciplina de **Computação de Alto Desempenho (CAD)** com execução e avaliação experimental no supercomputador do **NPAD/UFRN**.
 
-* **Download dos Datasets (Matrizes):** [Google Drive - Pasta de Matrizes (.mtx)](https://drive.google.com/drive/folders/1scfvr7DDkiVlgQ6_RSmYkfFa606cfFsS?usp=drive_link)
+* **Preparação das matrizes:** execute `make data` na raiz do projeto.
 
 ---
 
@@ -50,13 +50,17 @@ projeto-hpc-bsp/
 │   └── thermal2.mtx
 ├── include/
 │   ├── csr_matrix.h
+│   ├── env.h
+│   ├── methods.h
 │   └── utils.h
 ├── src/
+│   ├── main.c
 │   ├── common/
 │   │   ├── csr_matrix.c
+│   │   ├── env.c
 │   │   └── utils.c
-│   ├── seq/
-│   │   └── main_seq.c
+│   ├── methods/
+│   │   └── gauss_jacobi_seq.c
 │   ├── mpi_omp/
 │   ├── omp_gpu/
 │   └── cuda/
@@ -77,20 +81,19 @@ projeto-hpc-bsp/
 
 As matrizes utilizadas no projeto provêm dos repositórios *NIST Matrix Market* e *SuiteSparse*:
 
-| Matriz | Dimensão ($N$) | Elementos Não-Nulos ($NNZ$) | Densidade | Aplicação |
-| :--- | :---: | :---: | :---: | :--- |
-| `bcsstk21.mtx` | 3.600 | 26.600 | 0,205% | Rigidez estrutural (validação rápida) |
-| `memplus.mtx` | 17.758 | 126.150 | 0,040% | Simulação de circuito de memória |
-| `s3dkq4m2.mtx` | 90.449 | 4.427.725 | 0,054% | Análise de elementos finitos (cilindro) |
-| `thermal2.mtx` | 1.228.045 | 8.580.313 | 0,0005% | Problema térmico não-estruturado em grande escala |
+| ID (`MATRIX`) | Matriz | Dimensão ($N$) | Elementos Não-Nulos ($NNZ$) | Densidade | Aplicação |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| 0 | `bcsstk21.mtx` | 3.600 | 26.600 | 0,205% | Rigidez estrutural (validação rápida) |
+| 1 | `memplus.mtx` | 17.758 | 126.150 | 0,040% | Simulação de circuito de memória |
+| 2 | `s3dkq4m2.mtx` | 90.449 | 4.427.725 | 0,054% | Análise de elementos finitos (cilindro) |
+| 3 | `thermal2.mtx` | 1.228.045 | 8.580.313 | 0,0005% | Problema térmico não-estruturado em grande escala |
 
-### Download das Matrizes:
-1. Baixe os arquivos `.mtx` diretamente da pasta do Google Drive:
-   👉 **[Google Drive - Matrizes do Projeto](https://drive.google.com/drive/folders/1scfvr7DDkiVlgQ6_RSmYkfFa606cfFsS?usp=drive_link)**
-2. Mova ou descompacte os arquivos dentro do diretório `data/` na raiz do projeto:
-   ```bash
-   mkdir -p data
-   ```
+### Preparação das matrizes
+
+Os quatro arquivos compactados estão em `data/`. Execute `make data` para gerar os `.mtx` usados pelo programa.
+
+- NIST Matrix Market — [bcsstk21](https://math.nist.gov/MatrixMarket/data/Harwell-Boeing/bcsstruc3/bcsstk21.html), [memplus](https://math.nist.gov/MatrixMarket/data/misc/hamm/memplus.html) e [s3dkq4m2](https://math.nist.gov/MatrixMarket/data/misc/cylshell/s3dkq4m2.html).
+- SuiteSparse Matrix Collection — [thermal2](https://sparse.tamu.edu/Schmid/thermal2).
 
 ---
 
@@ -99,20 +102,8 @@ As matrizes utilizadas no projeto provêm dos repositórios *NIST Matrix Market*
 O projeto conta com compilação centralizada via `Makefile`.
 
 ```bash
-# Compilar versão sequencial (baseline)
-make seq
-
-# Compilar versão híbrida (MPI + OpenMP)
-make mpi_omp
-
-# Compilar versão OpenMP Offloading (GPU)
-make omp_gpu
-
-# Compilar versão CUDA Nativo (GPU)
-make cuda
-
-# Compilar todas as versões disponíveis
-make all
+# Compilar o executável
+make
 
 # Limpar executáveis gerados
 make clean
@@ -120,9 +111,20 @@ make clean
 
 ---
 
+## Execução sequencial pelo ambiente
+
+Na raiz do projeto, use `METHOD=0` para selecionar o sequencial e `MATRIX` para informar o ID da tabela.
+
+```bash
+METHOD=0 MATRIX=0 ./bin/gauss_jacobi_seq
+METHOD=0 MATRIX=0 ./bin/gauss_jacobi_seq 1 50000 0
+```
+
+Os argumentos opcionais são `[num_execucoes] [max_iter] [tol]`. Nesse modo, o padrão é uma execução com até 5.000 iterações e tolerância desativada. Com as duas variáveis ausentes, o executável aceita `<arquivo.mtx> [num_execucoes] [max_iter] [tol]` e usa dez execuções por padrão.
+
 ## Execução no NPAD (SLURM)
 
-A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. Cada versão possui seu respectivo script de submissão dentro do diretório `scripts/`, configurado com a partição e os recursos adequados para seu hardware-alvo (CPU ou nós com aceleradores GPU).
+A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. Execute `make data` uma vez na raiz do projeto antes de submeter os jobs. Cada versão possui seu respectivo script de submissão dentro do diretório `scripts/`, configurado com a partição e os recursos adequados para seu hardware-alvo (CPU ou nós com aceleradores GPU).
 
 ### 1. Submissão dos Jobs
 
