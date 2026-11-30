@@ -2,7 +2,6 @@
 #define ENV_H
 
 typedef enum {
-    ENV_SELECTION_ABSENT,
     ENV_SELECTION_VALID,
     ENV_SELECTION_INVALID
 } EnvSelectionStatus;

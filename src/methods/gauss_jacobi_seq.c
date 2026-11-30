@@ -10,8 +10,8 @@
         - x: Vetor solução inicial (atualizado com o resultado final ao término).
         - next: Vetor auxiliar para armazenar os valores da próxima iteração.
         - max_iter: Número máximo de iterações permitidas.
-        - tol: Tolerância mínima para o critério de parada (se <= 0.0, executa todas as iterações).
-        - final_diff: Ponteiro de saída que recebe o resíduo final |x^(k+1) - x^(k)|.
+        - tol: Tolerância para a parada antecipada (desativada se <= 0.0).
+        - final_diff: Maior variação entre iterações ou infinito em caso de falha numérica.
 
     * Retorna:
         - Quantidade total de iterações executadas.
@@ -40,6 +40,8 @@ int gauss_jacobi_seq(const CSRMatrix *A, const double *b, double *x, double *nex
             double diff = fabs(next[i] - x[i]);
             if (diff > max_diff) {
                 max_diff = diff;
+            } else if (isnan(diff)) {
+                max_diff = INFINITY;
             }
         }
 
@@ -48,7 +50,7 @@ int gauss_jacobi_seq(const CSRMatrix *A, const double *b, double *x, double *nex
         }
         iter++;
 
-        if (tol > 0.0 && max_diff < tol) {
+        if (!isfinite(max_diff) || (tol > 0.0 && max_diff < tol)) {
             break;
         }
     }

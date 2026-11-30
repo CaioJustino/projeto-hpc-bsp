@@ -32,7 +32,7 @@ Essa formulação confere **elevado paralelismo intrínseco**, pois o cálculo d
 
 * **Validação Analítica Exata ($x^* = [1, 1, \dots, 1]^T$):** O vetor independente $b$ é gerado pela soma das linhas de $A$ ($b_i = \sum_j A_{ij}$), permitindo calcular em tempo real o erro analítico real $\|x - 1\|_\infty$ e verificar a corretude numérica de cada versão.
 
-* **Critério de Parada:** Parada por tolerância de resíduo máximo $\|x^{(k+1)} - x^{(k)}\|_\infty < 10^{-6}$ (`TOL`) ou limite estipulado de iterações (`MAX_ITER`).
+* **Critério de parada.** O sequencial para quando a variação máxima $\|x^{(k+1)} - x^{(k)}\|_\infty$ fica abaixo de $10^{-12}$ ou quando alcança 1 bilhão de iterações. Uma variação infinita ou indefinida encerra a execução com o status `FALHA NUMÉRICA`.
 
 ---
 
@@ -117,10 +117,9 @@ Na raiz do projeto, use `METHOD=0` para selecionar o sequencial e `MATRIX` para 
 
 ```bash
 METHOD=0 MATRIX=0 ./bin/gauss_jacobi_seq
-METHOD=0 MATRIX=0 ./bin/gauss_jacobi_seq 1 50000 0
 ```
 
-Os argumentos opcionais são `[num_execucoes] [max_iter] [tol]`. Nesse modo, o padrão é uma execução com até 5.000 iterações e tolerância desativada. Com as duas variáveis ausentes, o executável aceita `<arquivo.mtx> [num_execucoes] [max_iter] [tol]` e usa dez execuções por padrão.
+Cada chamada recebe apenas `METHOD` e `MATRIX` pelo ambiente e roda o solver uma vez. O relatório e o CSV registram a quantidade de iterações e o status de parada.
 
 ## Execução no NPAD (SLURM)
 
@@ -130,7 +129,22 @@ A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. E
 
 * **Versão Sequencial (Baseline):**
   ```bash
-  sbatch scripts/job_seq.sh
+  sbatch --export=ALL,METHOD=0,MATRIX=0 scripts/job_seq.sh
+  ```
+
+* **Campanha sequencial no `amd-3tb`:**
+  ```bash
+  bash scripts/submit_seq_suite.sh
+  ```
+  O script prepara os dados, compila uma vez e submete um array de 40 tarefas ao Slurm. Cada matriz roda 10 vezes, com até quatro tarefas simultâneas. Cada tarefa usa um núcleo, solicita 2 GB de RAM e tem limite de seis horas. A fila continua depois de sair do SSH, e a campanha inteira pode atravessar vários dias. O Slurm pode reenfileirar uma tarefa após uma falha de nó. Nesse caso, a execução reinicia do começo se ainda não houver um CSV completo.
+
+  O comando imprime o ID do array e o diretório em `results/seq-suite/`. Os logs ficam nesse diretório em `slurm-<ID>_<tarefa>.out` e `.err`. Cada repetição concluída grava seu próprio `matrix-<MATRIX>/rep-<1 a 10>/results_seq.csv`.
+
+  Use `sacct -X -j ID_DO_ARRAY --format=JobID,State,Elapsed,Timelimit,NodeList` para conferir o estado de cada tarefa. Se uma tarefa exceder o tempo, você pode submeter só o índice dela no mesmo diretório. Por exemplo, para reenviar a tarefa `17` com 12 horas, se a partição e sua conta permitirem:
+
+  ```bash
+  run_dir="$PWD/results/seq-suite/run.XXXXXX"  # Use o diretório impresso na submissão.
+  sbatch --chdir="$run_dir" --array=17 --time=12:00:00 "$run_dir/job_seq_suite.sh"
   ```
 
 * **Versão Híbrida (MPI + OpenMP):**

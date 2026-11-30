@@ -29,9 +29,6 @@ EnvSelectionStatus read_env_selection(int *method_id, const char **matrix_path) 
     const char *method = getenv("METHOD");
     const char *matrix = getenv("MATRIX");
 
-    if (!method && !matrix) {
-        return ENV_SELECTION_ABSENT;
-    }
     if (!method || !matrix) {
         fprintf(stderr, "Erro: defina METHOD e MATRIX no ambiente.\n");
         return ENV_SELECTION_INVALID;

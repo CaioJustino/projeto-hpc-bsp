@@ -4,3 +4,4 @@
 /output
 /errors
 /results/*.csv
+/results/seq-suite/
