@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 
 
@@ -156,20 +157,20 @@ void free_csr(CSRMatrix *mat) {
     mat->diag = NULL;
 }
 
-/*
-    * Função initialize_rhs: Constrói o vetor independente b somando os elementos de cada linha,
-      garantindo que a solução analítica esperada seja o vetor unitário x* = [1, 1, ..., 1]^T.
-
-    * Parâmetros:
-        - A: Ponteiro para a matriz esparsa CSR.
-        - b: Ponteiro para o vetor de termos independentes a ser preenchido.
-*/
-void initialize_rhs(const CSRMatrix *A, double *b) {
+double compute_residual_inf(const CSRMatrix *A, const double *x, const double *b) {
+    double max_residual = 0.0;
     for (int i = 0; i < A->num_rows; i++) {
-        double row_sum = 0.0;
+        double ax = 0.0;
         for (int k = A->row_ptr[i]; k < A->row_ptr[i + 1]; k++) {
-            row_sum += A->values[k];
+            ax += A->values[k] * x[A->col_idx[k]];
         }
-        b[i] = row_sum;
+        double residual = fabs(ax - b[i]);
+        if (!isfinite(residual)) {
+            return INFINITY;
+        }
+        if (residual > max_residual) {
+            max_residual = residual;
+        }
     }
+    return max_residual;
 }

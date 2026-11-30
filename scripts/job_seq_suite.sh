@@ -43,7 +43,7 @@ printf 'Início: %s | Nó: %s | Matriz: %d | Repetição: %d/10\n' \
     "$(date -Is)" "$(hostname)" "$matrix_id" "$repetition"
 METHOD=0 MATRIX="$matrix_id" "$run_dir/gauss_jacobi_seq"
 
-csv=results/results_seq.csv
+csv=results/results_seq_b.csv
 if [[ ! -f "$csv" || $(wc -l < "$csv") -ne 2 ]]; then
     printf 'O solver não gerou um CSV com cabeçalho e uma linha de resultado.\n' >&2
     exit 1

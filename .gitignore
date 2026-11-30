@@ -1,5 +1,8 @@
 /data/*
 !/data/*.mtx.gz
+!/data/bs/
+/data/bs/*
+!/data/bs/*.mtx
 /bin
 /output
 /errors

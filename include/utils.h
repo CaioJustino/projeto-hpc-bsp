@@ -13,18 +13,6 @@ extern "C" {
 */
 double get_time_sec(void);
 
-/*
-    * Função compute_max_error: Calcula o maior erro absoluto entre a solução obtida e x* = 1.
-
-    * Parâmetros:
-        - x: Vetor solução calculado pelo solver.
-        - N: Dimensão do vetor.
-
-    * Retorna:
-        - Erro absoluto máximo max_i |x[i] - 1.0|.
-*/
-double compute_max_error(const double *x, int N);
-
 #ifdef __cplusplus
 }
 #endif

@@ -4,7 +4,7 @@ O presente projeto designa a implementação modular e análise de desempenho do
 
 Projeto desenvolvido para a disciplina de **Computação de Alto Desempenho (CAD)** com execução e avaliação experimental no supercomputador do **NPAD/UFRN**.
 
-* **Preparação das matrizes:** execute `make data` na raiz do projeto.
+* Execute `make data` na raiz do projeto para preparar as matrizes e conferir a presença dos vetores $b$.
 
 ---
 
@@ -30,9 +30,11 @@ Essa formulação confere **elevado paralelismo intrínseco**, pois o cálculo d
 
 * **Formato CSR (*Compressed Sparse Row*):** Armazena apenas os valores não-nulos (`values`, `col_idx`, `row_ptr`) e um vetor direto da diagonal principal (`diag`), reduzindo drasticamente o uso de memória em relação a matrizes densas.
 
-* **Validação Analítica Exata ($x^* = [1, 1, \dots, 1]^T$):** O vetor independente $b$ é gerado pela soma das linhas de $A$ ($b_i = \sum_j A_{ij}$), permitindo calcular em tempo real o erro analítico real $\|x - 1\|_\infty$ e verificar a corretude numérica de cada versão.
+* **Vetor de termos independentes.** Cada matriz tem um vetor $b$ sorteado uma vez e salvo em `data/bs/`. O programa lê esse vetor no início de cada execução e usa $x^{(0)}=0$.
 
-* **Critério de parada.** O sequencial para quando a variação máxima $\|x^{(k+1)} - x^{(k)}\|_\infty$ fica abaixo de $10^{-12}$ ou quando alcança 1 bilhão de iterações. Uma variação infinita ou indefinida encerra a execução com o status `FALHA NUMÉRICA`.
+* **Critério de parada.** O sequencial para quando $\|x^{(k+1)} - x^{(k)}\|_\infty / \max(1, \|x^{(k+1)}\|_\infty)$ fica abaixo de $10^{-12}$ ou quando alcança 1 bilhão de iterações. A escala evita exigir passos menores que a precisão do cálculo quando os valores de $x$ são grandes. Uma variação infinita ou indefinida encerra a execução com o status `FALHA NUMÉRICA`.
+
+* **Validação numérica.** O relatório registra a variação entre iterações e calcula o resíduo final $\|Ax-b\|_\infty$ depois do solver.
 
 ---
 
@@ -46,18 +48,25 @@ projeto-hpc-bsp/
 ├── data/
 │   ├── bcsstk21.mtx
 │   ├── memplus.mtx
-│   ├── s3dkq4m2.mtx
-│   └── thermal2.mtx
+│   ├── add20.mtx
+│   ├── thermal2.mtx
+│   └── bs/
+│       ├── bcsstk21.mtx
+│       ├── memplus.mtx
+│       ├── add20.mtx
+│       └── thermal2.mtx
 ├── include/
 │   ├── csr_matrix.h
 │   ├── env.h
 │   ├── methods.h
+│   ├── rhs.h
 │   └── utils.h
 ├── src/
 │   ├── main.c
 │   ├── common/
 │   │   ├── csr_matrix.c
 │   │   ├── env.c
+│   │   ├── rhs.c
 │   │   └── utils.c
 │   ├── methods/
 │   │   └── gauss_jacobi_seq.c
@@ -81,18 +90,22 @@ projeto-hpc-bsp/
 
 As matrizes utilizadas no projeto provêm dos repositórios *NIST Matrix Market* e *SuiteSparse*:
 
-| ID (`MATRIX`) | Matriz | Dimensão ($N$) | Elementos Não-Nulos ($NNZ$) | Densidade | Aplicação |
+| ID (`MATRIX`) | Matriz | Dimensão ($N$) | Entradas no CSR | Densidade no CSR | Aplicação |
 | :---: | :--- | :---: | :---: | :---: | :--- |
 | 0 | `bcsstk21.mtx` | 3.600 | 26.600 | 0,205% | Rigidez estrutural (validação rápida) |
 | 1 | `memplus.mtx` | 17.758 | 126.150 | 0,040% | Simulação de circuito de memória |
-| 2 | `s3dkq4m2.mtx` | 90.449 | 4.427.725 | 0,054% | Análise de elementos finitos (cilindro) |
+| 2 | `add20.mtx` | 2.395 | 17.319 | 0,302% | Circuito somador de 20 bits |
 | 3 | `thermal2.mtx` | 1.228.045 | 8.580.313 | 0,0005% | Problema térmico não-estruturado em grande escala |
 
-### Preparação das matrizes
+### Preparação das matrizes e vetores
 
-Os quatro arquivos compactados estão em `data/`. Execute `make data` para gerar os `.mtx` usados pelo programa.
+Os arquivos compactados das quatro matrizes ficam em `data/`. Execute `make data` para gerar as matrizes `.mtx`. Os vetores já estão salvos em `data/bs/` com os mesmos nomes das matrizes. Por exemplo, `MATRIX=2` usa `data/add20.mtx` com `data/bs/add20.mtx`.
 
-- NIST Matrix Market — [bcsstk21](https://math.nist.gov/MatrixMarket/data/Harwell-Boeing/bcsstruc3/bcsstk21.html), [memplus](https://math.nist.gov/MatrixMarket/data/misc/hamm/memplus.html) e [s3dkq4m2](https://math.nist.gov/MatrixMarket/data/misc/cylshell/s3dkq4m2.html).
+Cada vetor foi sorteado uniformemente entre os inteiros de `-100` a `100`, inclusive, com `random.Random(42)` em Python na ordem dos IDs da tabela. O formato é Matrix Market `array integer general`, com dimensão `N 1` e um inteiro por linha. A compilação e as execuções reutilizam os arquivos salvos.
+
+O CSR inclui as entradas explicitamente armazenadas, inclusive zeros.
+
+- NIST Matrix Market — [bcsstk21](https://math.nist.gov/MatrixMarket/data/Harwell-Boeing/bcsstruc3/bcsstk21.html), [memplus](https://math.nist.gov/MatrixMarket/data/misc/hamm/memplus.html) e [add20](https://math.nist.gov/MatrixMarket/data/misc/hamm/add20.html).
 - SuiteSparse Matrix Collection — [thermal2](https://sparse.tamu.edu/Schmid/thermal2).
 
 ---
@@ -102,8 +115,8 @@ Os quatro arquivos compactados estão em `data/`. Execute `make data` para gerar
 O projeto conta com compilação centralizada via `Makefile`.
 
 ```bash
-# Compilar o executável
-make
+# Compilar o executável e preparar os dados
+make all data
 
 # Limpar executáveis gerados
 make clean
@@ -121,14 +134,17 @@ METHOD=0 MATRIX=0 ./bin/gauss_jacobi_seq
 
 Cada chamada recebe apenas `METHOD` e `MATRIX` pelo ambiente e roda o solver uma vez. O relatório e o CSV registram a quantidade de iterações e o status de parada.
 
+O CSV das execuções avulsas fica em `results/results_seq_b.csv`. Ele informa o arquivo de $b$, o tempo para lê-lo, a variação absoluta e escalada e o resíduo $\|Ax-b\|_\infty$. O tempo total soma a leitura e montagem de $A$, a leitura de $b$ e o tempo do solver.
+
 ## Execução no NPAD (SLURM)
 
-A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. Execute `make data` uma vez na raiz do projeto antes de submeter os jobs. Cada versão possui seu respectivo script de submissão dentro do diretório `scripts/`, configurado com a partição e os recursos adequados para seu hardware-alvo (CPU ou nós com aceleradores GPU).
+A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. Submeta os jobs a partir da raiz do projeto. Cada versão possui seu respectivo script de submissão dentro do diretório `scripts/`, configurado com a partição e os recursos adequados para seu hardware-alvo (CPU ou nós com aceleradores GPU).
 
 ### 1. Submissão dos Jobs
 
 * **Versão Sequencial (Baseline):**
   ```bash
+  make all data
   sbatch --export=ALL,METHOD=0,MATRIX=0 scripts/job_seq.sh
   ```
 
@@ -138,7 +154,7 @@ A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. E
   ```
   O script prepara os dados, compila uma vez e submete um array de 40 tarefas ao Slurm. Cada matriz roda 10 vezes, com até quatro tarefas simultâneas. Cada tarefa usa um núcleo, solicita 2 GB de RAM e tem limite de seis horas. A fila continua depois de sair do SSH, e a campanha inteira pode atravessar vários dias. O Slurm pode reenfileirar uma tarefa após uma falha de nó. Nesse caso, a execução reinicia do começo se ainda não houver um CSV completo.
 
-  O comando imprime o ID do array e o diretório em `results/seq-suite/`. Os logs ficam nesse diretório em `slurm-<ID>_<tarefa>.out` e `.err`. Cada repetição concluída grava seu próprio `matrix-<MATRIX>/rep-<1 a 10>/results_seq.csv`.
+  O comando imprime o ID do array e o diretório em `results/seq-suite/`. Ele copia os vetores $b$ para esse diretório na submissão, e as dez repetições de cada matriz usam a mesma cópia. Os logs ficam nesse diretório em `slurm-<ID>_<tarefa>.out` e `.err`. Cada repetição concluída grava seu próprio `matrix-<MATRIX>/rep-<1 a 10>/results_seq.csv`.
 
   Use `sacct -X -j ID_DO_ARRAY --format=JobID,State,Elapsed,Timelimit,NodeList` para conferir o estado de cada tarefa. Se uma tarefa exceder o tempo, você pode submeter só o índice dela no mesmo diretório. Por exemplo, para reenviar a tarefa `17` com 12 horas, se a partição e sua conta permitirem:
 

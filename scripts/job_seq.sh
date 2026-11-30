@@ -8,11 +8,10 @@
 #SBATCH --time=01:30:00
 #SBATCH --output=output/%j.out
 #SBATCH --error=errors/%j.err
-#SBATCH --chdir=/home/cvajustino/projeto-hpc-bsp
 
 set -e
 
-make
+make all data
 
 echo "EXECUÇÃO (SEQUENCIAL)"
 echo ""
