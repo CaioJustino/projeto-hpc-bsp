@@ -1,8 +1,8 @@
 #include "csr_matrix.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 
 
 
@@ -17,6 +17,8 @@
         - 0 em caso de sucesso, ou -1 se ocorrer erro de leitura ou alocação.
 */
 int load_matrix_market_csr(const char *filename, CSRMatrix *mat) {
+    memset(mat, 0, sizeof(*mat));
+
     FILE *f = fopen(filename, "r");
     if (!f) {
         fprintf(stderr, "Erro ao abrir o arquivo: %s\n", filename);
@@ -94,11 +96,14 @@ int load_matrix_market_csr(const char *filename, CSRMatrix *mat) {
     mat->values   = (double *)malloc((size_t)actual_nnz * sizeof(double));
     mat->diag     = (double *)calloc((size_t)rows, sizeof(double));
 
-    if (!mat->row_ptr || !mat->col_idx || !mat->values || !mat->diag) {
+    int *current_pos = (int *)malloc((size_t)rows * sizeof(int));
+    if (!mat->row_ptr || !mat->col_idx || !mat->values || !mat->diag || !current_pos) {
         fprintf(stderr, "Erro de alocação para estrutura CSR.\n");
         free(coo_r);
         free(coo_c);
         free(coo_v);
+        free(current_pos);
+        free_csr(mat);
         return -1;
     }
 
@@ -110,14 +115,6 @@ int load_matrix_market_csr(const char *filename, CSRMatrix *mat) {
         mat->row_ptr[i + 1] += mat->row_ptr[i];
     }
 
-    int *current_pos = (int *)malloc((size_t)rows * sizeof(int));
-    if (!current_pos) {
-        fprintf(stderr, "Erro de alocação temporária em current_pos.\n");
-        free(coo_r);
-        free(coo_c);
-        free(coo_v);
-        return -1;
-    }
     memcpy(current_pos, mat->row_ptr, (size_t)rows * sizeof(int));
 
     for (int k = 0; k < actual_nnz; k++) {
@@ -140,6 +137,23 @@ int load_matrix_market_csr(const char *filename, CSRMatrix *mat) {
 }
 
 /*
+    * Função initialize_rhs: Gera de forma determinística o vetor de termos independentes b
+      com valores inteiros pseudoaleatórios no intervalo [-100, 100].
+
+    * Parâmetros:
+        - n: Dimensão do vetor (número de linhas da matriz).
+        - b: Ponteiro para o vetor de destino previamente alocado.
+*/
+void initialize_rhs(int n, double *b) {
+    unsigned long long state = 42ULL;
+    for (int i = 0; i < n; i++) {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        int val = (int)((state >> 32) % 201ULL) - 100;
+        b[i] = (double)val;
+    }
+}
+
+/*
     * Função free_csr: Libera a memória alocada dinamicamente para a matriz CSR.
 
     * Parâmetros:
@@ -153,10 +167,21 @@ void free_csr(CSRMatrix *mat) {
     free(mat->diag);
     mat->row_ptr = NULL;
     mat->col_idx = NULL;
-    mat->values = NULL;
-    mat->diag = NULL;
+    mat->values  = NULL;
+    mat->diag    = NULL;
 }
 
+/*
+    * Função compute_residual_inf: Calcula a norma infinita do resíduo real ||Ax - b||_inf.
+
+    * Parâmetros:
+        - A: Ponteiro para a matriz esparsa CSR.
+        - x: Vetor solução calculado pelo solver.
+        - b: Vetor de termos independentes.
+
+    * Retorna:
+        - Maior erro residual absoluto ||Ax - b||_inf, ou INFINITY se não finito.
+*/
 double compute_residual_inf(const CSRMatrix *A, const double *x, const double *b) {
     double max_residual = 0.0;
     for (int i = 0; i < A->num_rows; i++) {

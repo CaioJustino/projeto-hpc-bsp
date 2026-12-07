@@ -1,17 +1,17 @@
 # Paralelização do Método de Gauss-Jacobi (BSP - HPC)
 
-O presente projeto designa a implementação modular e análise de desempenho do método iterativo de **Gauss-Jacobi** para sistemas lineares esparsos de grande porte ($Ax = b$), utilizando o modelo de computação paralela **BSP (*Bulk Synchronous Parallel*)** no formato **CSR (*Compressed Sparse Row*)**.
+Implementação modular e análise de desempenho do método iterativo de **Gauss-Jacobi** para sistemas lineares esparsos de grande porte ($Ax = b$), utilizando o modelo **BSP (*Bulk Synchronous Parallel*)** e armazenamento **CSR (*Compressed Sparse Row*)**.
 
-Projeto desenvolvido para a disciplina de **Computação de Alto Desempenho (CAD)** com execução e avaliação experimental no supercomputador do **NPAD/UFRN**.
+Projeto desenvolvido para a disciplina de **Computação de Alto Desempenho (IMD1116)** com execução experimental no supercomputador do **NPAD/UFRN**.
 
-* Execute `make data` na raiz do projeto para preparar as matrizes e conferir a presença dos vetores $b$.
+* **Discentes:** Caio Justino, João Lucas e Liriel Felix.
 
 ---
 
 ## Sumário
 
 - [Visão Geral do Problema](#visão-geral-do-problema)
-- [Estrutura do Projeto](#estrutura-do-projeto)
+- [Arquitetura e Organização do Projeto](#arquitetura-e-organização-do-projeto)
 - [Conjunto de Dados (Suíte de Matrizes)](#conjunto-de-dados-suíte-de-matrizes)
 - [Compilação](#compilação)
 - [Execução no NPAD (SLURM)](#execução-no-npad-slurm)
@@ -20,179 +20,128 @@ Projeto desenvolvido para a disciplina de **Computação de Alto Desempenho (CAD
 
 ## Visão Geral do Problema
 
-O método de **Gauss-Jacobi** calcula a aproximação de cada incógnita $x_i^{(k+1)}$ exclusivamente a partir dos valores da iteração imediatamente anterior $x^{(k)}$:
+O método de **Gauss-Jacobi** calcula a aproximação de cada incógnita $x_i^{(k+1)}$ usando exclusivamente os valores da iteração imediatamente anterior $x^{(k)}$:
 
 $$x_i^{(k+1)} = \frac{1}{A_{ii}} \left( b_i - \sum_{j \neq i} A_{ij} x_j^{(k)} \right)$$
 
-Essa formulação confere **elevado paralelismo intrínseco**, pois o cálculo de cada linha é independente durante o superpasso de computação, sem condições de corrida.
+Por não haver dependência intra-iteração entre as linhas, o algoritmo possui **elevado paralelismo intrínseco** e se encaixa diretamente no modelo **BSP**: computação local independente seguida de sincronização global ao final de cada iteração.
 
-### Características da Implementação:
-
-* **Formato CSR (*Compressed Sparse Row*):** Armazena apenas os valores não-nulos (`values`, `col_idx`, `row_ptr`) e um vetor direto da diagonal principal (`diag`), reduzindo drasticamente o uso de memória em relação a matrizes densas.
-
-* **Vetor de termos independentes.** Cada matriz tem um vetor $b$ sorteado uma vez e salvo em `data/bs/`. O programa lê esse vetor no início de cada execução e usa $x^{(0)}=0$.
-
-* **Critério de parada.** O sequencial para quando $\|x^{(k+1)} - x^{(k)}\|_\infty / \max(1, \|x^{(k+1)}\|_\infty)$ fica abaixo de $10^{-12}$ ou quando alcança 1 bilhão de iterações. A escala evita exigir passos menores que a precisão do cálculo quando os valores de $x$ são grandes. Uma variação infinita ou indefinida encerra a execução com o status `FALHA NUMÉRICA`.
-
-* **Validação numérica.** O relatório registra a variação entre iterações e calcula o resíduo final $\|Ax-b\|_\infty$ depois do solver.
+### Padrão Compartilhado pelas 4 Versões
+* **Formato CSR:** Armazena apenas os elementos não-nulos (`row_ptr`, `col_idx`, `values`) e um vetor auxiliar da diagonal principal (`diag`).
+* **Vetor $b$ determinístico:** Todas as versões inicializam $x^{(0)} = 0$ e geram em memória o mesmo vetor $b$ inteiro (semente fixa `42` no intervalo $[-100, 100]$), sem arquivos auxiliares externos.
+* **Critério de parada:** Variação escalada $\|x^{(k+1)} - x^{(k)}\|_\infty / \max(1, \|x^{(k+1)}\|_\infty) < 10^{-12}$ (`TOL`) ou limite de iterações (`MAX_ITER`).
+* **Métricas coletadas:** Tempo de I/O (leitura e montagem CSR), tempo de comunicação MPI (`MPI+OpenMP`), tempo de transferência CPU $\leftrightarrow$ GPU (`OpenMP GPU` e `CUDA`), tempo do solver, MFlops/s e resíduo real $\|Ax - b\|_\infty$, salvos em CSV na pasta `results/`.
 
 ---
 
-## Estrutura do Projeto
+## Arquitetura e Organização do Projeto
+
+A estrutura separa o código comum (`include/` e `src/common/`) das quatro implementações independentes, facilitando a manutenção e a comparação justa de desempenho:
 
 ```text
 projeto-hpc-bsp/
-├── Makefile
-├── README.md
+├── Makefile                     # Compilação centralizada (seq, mpi_omp, omp_gpu, cuda)
+├── README.md                    # Documentação do projeto
 ├── .gitignore
-├── data/
+├── resultados_seq.csv           # Resultados consolidados da campanha sequencial
+├── data/                        # Apenas as 4 matrizes esparsas no formato .mtx
 │   ├── bcsstk21.mtx
 │   ├── memplus.mtx
 │   ├── add20.mtx
-│   ├── thermal2.mtx
-│   └── bs/
-│       ├── bcsstk21.mtx
-│       ├── memplus.mtx
-│       ├── add20.mtx
-│       └── thermal2.mtx
-├── include/
-│   ├── csr_matrix.h
-│   ├── env.h
-│   ├── methods.h
-│   ├── rhs.h
-│   └── utils.h
+│   └── thermal2.mtx
+├── include/                     # Cabeçalhos compartilhados (compatíveis com C e CUDA)
+│   ├── csr_matrix.h             # Estrutura CSRMatrix, leitura .mtx, init de b e resíduo
+│   └── utils.h                  # Timer, seleção de matriz (MATRIX=0..3), relatório e CSV
 ├── src/
-│   ├── main.c
-│   ├── common/
+│   ├── common/                  # Código reutilizado por todas as versões
 │   │   ├── csr_matrix.c
-│   │   ├── env.c
-│   │   ├── rhs.c
 │   │   └── utils.c
-│   ├── methods/
-│   │   └── gauss_jacobi_seq.c
+│   ├── seq/
+│   │   └── main_seq.c           # Versão 1: Baseline Sequencial (CPU)
 │   ├── mpi_omp/
+│   │   └── main_mpi_omp.c       # Versão 2: Híbrida MPI + OpenMP (CPU distribuída/compartilhada)
 │   ├── omp_gpu/
+│   │   └── main_omp_gpu.c       # Versão 3: OpenMP Target Offloading (GPU)
 │   └── cuda/
-├── bin/
-├── scripts/
+│       └── main_cuda.cu         # Versão 4: CUDA Nativo (GPU)
+├── bin/                         # Executáveis gerados (gauss_jacobi_*)
+├── scripts/                     # Um script SLURM independente para cada versão
 │   ├── job_seq.sh
 │   ├── job_mpi_omp.sh
 │   ├── job_omp_gpu.sh
 │   └── job_cuda.sh
-├── output/
-├── errors/
-└── results/
+├── results/                     # Arquivos CSV gerados por cada paradigma
+├── output/                      # Logs padrão do SLURM (%j.out)
+└── errors/                      # Logs de erro do SLURM (%j.err)
 ```
 
 ---
 
 ## Conjunto de Dados (Suíte de Matrizes)
 
-As matrizes utilizadas no projeto provêm dos repositórios *NIST Matrix Market* e *SuiteSparse*:
-
-| ID (`MATRIX`) | Matriz | Dimensão ($N$) | Entradas no CSR | Densidade no CSR | Aplicação |
+| ID (`MATRIX`) | Matriz | Dimensão ($N$) | Entradas no CSR | Densidade | Aplicação |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| 0 | `bcsstk21.mtx` | 3.600 | 26.600 | 0,205% | Rigidez estrutural (validação rápida) |
-| 1 | `memplus.mtx` | 17.758 | 126.150 | 0,040% | Simulação de circuito de memória |
-| 2 | `add20.mtx` | 2.395 | 17.319 | 0,302% | Circuito somador de 20 bits |
-| 3 | `thermal2.mtx` | 1.228.045 | 8.580.313 | 0,0005% | Problema térmico não-estruturado em grande escala |
+| `0` | `bcsstk21.mtx` | 3.600 | 26.600 | 0,205% | Rigidez estrutural |
+| `1` | `memplus.mtx` | 17.758 | 126.150 | 0,040% | Simulação de circuito de memória |
+| `2` | `add20.mtx` | 2.395 | 17.319 | 0,302% | Circuito somador de 20 bits |
+| `3` | `thermal2.mtx` | 1.228.045 | 8.580.313 | 0,0005% | Problema térmico em grande escala |
 
-### Preparação das matrizes e vetores
-
-Os arquivos compactados das quatro matrizes ficam em `data/`. Execute `make data` para gerar as matrizes `.mtx`. Os vetores já estão salvos em `data/bs/` com os mesmos nomes das matrizes. Por exemplo, `MATRIX=2` usa `data/add20.mtx` com `data/bs/add20.mtx`.
-
-Cada vetor foi sorteado uniformemente entre os inteiros de `-100` a `100`, inclusive, com `random.Random(42)` em Python na ordem dos IDs da tabela. O formato é Matrix Market `array integer general`, com dimensão `N 1` e um inteiro por linha. A compilação e as execuções reutilizam os arquivos salvos.
-
-O CSR inclui as entradas explicitamente armazenadas, inclusive zeros.
-
-- NIST Matrix Market — [bcsstk21](https://math.nist.gov/MatrixMarket/data/Harwell-Boeing/bcsstruc3/bcsstk21.html), [memplus](https://math.nist.gov/MatrixMarket/data/misc/hamm/memplus.html) e [add20](https://math.nist.gov/MatrixMarket/data/misc/hamm/add20.html).
-- SuiteSparse Matrix Collection — [thermal2](https://sparse.tamu.edu/Schmid/thermal2).
+As quatro matrizes `.mtx` ficam diretamente dentro da pasta `data/`.
 
 ---
 
 ## Compilação
 
-O projeto conta com compilação centralizada via `Makefile`.
-
 ```bash
-# Compilar o executável e preparar os dados
-make all data
+# Compilar versões individualmente
+make seq
+make mpi_omp
+make omp_gpu
+make cuda
+
+# Compilar todas as versões
+make all
 
 # Limpar executáveis gerados
 make clean
 ```
 
+> **Nota:** Para executar diretamente um binário específico fora dos scripts, informe a matriz desejada (`0` a `3`) via variável `MATRIX` ou argumento (ex.: `MATRIX=0 ./bin/gauss_jacobi_seq`), podendo opcionalmente limitar iterações com `MAX_ITER` (ex.: `MATRIX=3 MAX_ITER=5000 ./bin/gauss_jacobi_cuda`).
+
 ---
-
-## Execução sequencial pelo ambiente
-
-Na raiz do projeto, use `METHOD=0` para selecionar o sequencial e `MATRIX` para informar o ID da tabela.
-
-```bash
-METHOD=0 MATRIX=0 ./bin/gauss_jacobi_seq
-```
-
-Cada chamada recebe apenas `METHOD` e `MATRIX` pelo ambiente e roda o solver uma vez. O relatório e o CSV registram a quantidade de iterações e o status de parada.
-
-O CSV das execuções avulsas fica em `results/results_seq_b.csv`. Ele informa o arquivo de $b$, o tempo para lê-lo, a variação absoluta e escalada e o resíduo $\|Ax-b\|_\infty$. O tempo total soma a leitura e montagem de $A$, a leitura de $b$ e o tempo do solver.
 
 ## Execução no NPAD (SLURM)
 
-A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. Submeta os jobs a partir da raiz do projeto. Cada versão possui seu respectivo script de submissão dentro do diretório `scripts/`, configurado com a partição e os recursos adequados para seu hardware-alvo (CPU ou nós com aceleradores GPU).
-
-### 1. Submissão dos Jobs
-
-* **Versão Sequencial (Baseline):**
-  ```bash
-  make all data
-  sbatch --export=ALL,METHOD=0,MATRIX=0 scripts/job_seq.sh
-  ```
-
-* **Campanha sequencial no `amd-3tb`:**
-  ```bash
-  bash scripts/submit_seq_suite.sh
-  ```
-  O script prepara os dados, compila uma vez e submete um array de 40 tarefas ao Slurm. Cada matriz roda 10 vezes, com até quatro tarefas simultâneas. Cada tarefa usa um núcleo, solicita 2 GB de RAM e tem limite de seis horas. A fila continua depois de sair do SSH, e a campanha inteira pode atravessar vários dias. O Slurm pode reenfileirar uma tarefa após uma falha de nó. Nesse caso, a execução reinicia do começo se ainda não houver um CSV completo.
-
-  O comando imprime o ID do array e o diretório em `results/seq-suite/`. Ele copia os vetores $b$ para esse diretório na submissão, e as dez repetições de cada matriz usam a mesma cópia. Os logs ficam nesse diretório em `slurm-<ID>_<tarefa>.out` e `.err`. Cada repetição concluída grava seu próprio `matrix-<MATRIX>/rep-<1 a 10>/results_seq.csv`.
-
-  Use `sacct -X -j ID_DO_ARRAY --format=JobID,State,Elapsed,Timelimit,NodeList` para conferir o estado de cada tarefa. Se uma tarefa exceder o tempo, você pode submeter só o índice dela no mesmo diretório. Por exemplo, para reenviar a tarefa `17` com 12 horas, se a partição e sua conta permitirem:
-
-  ```bash
-  run_dir="$PWD/results/seq-suite/run.XXXXXX"  # Use o diretório impresso na submissão.
-  sbatch --chdir="$run_dir" --array=17 --time=12:00:00 "$run_dir/job_seq_suite.sh"
-  ```
-
-* **Versão Híbrida (MPI + OpenMP):**
-  ```bash
-  sbatch scripts/job_mpi_omp.sh
-  ```
-
-* **Versão OpenMP Offloading (GPU):**
-  ```bash
-  sbatch scripts/job_omp_gpu.sh
-  ```
-
-* **Versão CUDA Nativo (GPU):**
-  ```bash
-  sbatch scripts/job_cuda.sh
-  ```
-
----
-
-### 2. Gerenciamento e Monitoramento da Fila
+Cada paradigma possui seu próprio script de submissão em `scripts/`. Submeta a partir da raiz do projeto:
 
 ```bash
-# Verificar status dos jobs em execução na fila
+# 1. Versão Sequencial (partição amd-512)
+sbatch scripts/job_seq.sh
+
+# 2. Versão Híbrida MPI + OpenMP (2 nós na partição amd-512, variando processos MPI e threads OpenMP)
+sbatch scripts/job_mpi_omp.sh
+
+# 3. Versão OpenMP Offloading em GPU (partição gpu-4-a100, 1 GPU)
+sbatch scripts/job_omp_gpu.sh
+
+# 4. Versão CUDA Nativo (partição gpu-4-a100, 1 GPU)
+sbatch scripts/job_cuda.sh
+```
+
+> Caso queira submeter apenas uma matriz específica em qualquer script, utilize `--export`:
+> `sbatch --export=ALL,MATRIX=0 scripts/job_cuda.sh`
+
+### Monitoramento e Resultados
+
+```bash
+# Acompanhar jobs na fila
 squeue -u $USER
 
-# Cancelar um job em execução
+# Cancelar um job
 scancel <JOB_ID>
 
-# Acompanhar a saída de um job em tempo real
+# Acompanhar a saída em tempo real
 tail -f output/<JOB_ID>.out
 ```
 
----
-
-**Discentes:** Caio Justino, João Lucas e Liriel Felix.
+Os arquivos CSV consolidados de cada versão ficam salvos em `results/` (`results_seq.csv`, `results_mpi_omp.csv`, `results_omp_gpu.csv` e `results_cuda.csv`).

@@ -5,6 +5,8 @@
 extern "C" {
 #endif
 
+
+
 /*
     * Estrutura CSRMatrix: Representa uma matriz esparsa no formato Compressed Sparse Row (CSR).
 
@@ -40,6 +42,16 @@ typedef struct {
 int load_matrix_market_csr(const char *filename, CSRMatrix *mat);
 
 /*
+    * Função initialize_rhs: Gera de forma determinística o vetor de termos independentes b
+      com valores inteiros pseudoaleatórios no intervalo [-100, 100].
+
+    * Parâmetros:
+        - n: Dimensão do vetor (número de linhas da matriz).
+        - b: Ponteiro para o vetor de destino previamente alocado.
+*/
+void initialize_rhs(int n, double *b);
+
+/*
     * Função free_csr: Libera a memória alocada dinamicamente para a matriz CSR.
 
     * Parâmetros:
@@ -47,7 +59,17 @@ int load_matrix_market_csr(const char *filename, CSRMatrix *mat);
 */
 void free_csr(CSRMatrix *mat);
 
-/* Calcula ||Ax - b||_inf ou retorna infinito se o resíduo for não finito. */
+/*
+    * Função compute_residual_inf: Calcula a norma infinita do resíduo real ||Ax - b||_inf.
+
+    * Parâmetros:
+        - A: Ponteiro para a matriz esparsa CSR.
+        - x: Vetor solução calculado pelo solver.
+        - b: Vetor de termos independentes.
+
+    * Retorna:
+        - Maior erro residual absoluto ||Ax - b||_inf, ou INFINITY se não finito.
+*/
 double compute_residual_inf(const CSRMatrix *A, const double *x, const double *b);
 
 #ifdef __cplusplus
