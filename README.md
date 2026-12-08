@@ -145,3 +145,23 @@ tail -f output/<JOB_ID>.out
 ```
 
 Os arquivos CSV consolidados de cada versão ficam salvos em `results/` (`results_seq.csv`, `results_mpi_omp.csv`, `results_omp_gpu.csv` e `results_cuda.csv`).
+
+---
+
+## Geração de Gráficos e Tabela Comparativa
+
+Após coletar os CSVs em `results/`, execute o script [plot.py](file:///home/caio/Documents/Estudos/Trabalhos/CAD/Unidade%20III/projeto-hpc-bsp/plot.py) (requer `matplotlib` e `numpy`) na raiz do projeto:
+
+```bash
+python3 plot.py
+# ou usando uv:
+uv run --with matplotlib --with numpy python plot.py
+```
+
+O script gera `results/resumo_comparativo.csv` e 6 gráficos em `results/plots/`:
+* `01_tempo_execucao_comparativo.png` — Tempo do solver e throughput (`MFlops/s`) entre os 4 paradigmas;
+* `02_speedup_paradigmas.png` — Speedup global sobre o baseline sequencial;
+* `03_escalabilidade_forte_mpi_omp.png` — Escalabilidade forte e eficiência paralela no `MPI+OpenMP`;
+* `04_escalabilidade_fraca.png` — Escalabilidade fraca e sensibilidade ao tamanho da matriz;
+* `05_overhead_comunicacao_mpi.png` — Decomposição computação vs. comunicação MPI;
+* `06_gpu_omp_vs_cuda_transferencia.png` — OpenMP-GPU vs. CUDA e peso da transferência CPU $\leftrightarrow$ GPU.
