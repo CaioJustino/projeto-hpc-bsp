@@ -29,7 +29,7 @@ Por não haver dependência intra-iteração entre as linhas, o algoritmo possui
 ### Padrão Compartilhado pelas 4 Versões
 * **Formato CSR:** Armazena apenas os elementos não-nulos (`row_ptr`, `col_idx`, `values`) e um vetor auxiliar da diagonal principal (`diag`).
 * **Vetor $b$ determinístico:** Todas as versões inicializam $x^{(0)} = 0$ e geram em memória o mesmo vetor $b$ inteiro (semente fixa `42` no intervalo $[-100, 100]$), sem arquivos auxiliares externos.
-* **Critério de parada:** Variação escalada $\|x^{(k+1)} - x^{(k)}\|_\infty / \max(1, \|x^{(k+1)}\|_\infty) < 10^{-12}$ (`TOL`) ou limite de iterações (`MAX_ITER`).
+* **Critério de parada:** Variação escalada (`TOL`) ou limite de iterações (`MAX_ITER`).
 * **Métricas coletadas:** Tempo de I/O (leitura e montagem CSR), tempo de comunicação MPI (`MPI+OpenMP`), tempo de transferência CPU $\leftrightarrow$ GPU (`OpenMP GPU` e `CUDA`), tempo do solver, MFlops/s e resíduo real $\|Ax - b\|_\infty$, salvos em CSV na pasta `results/`.
 
 ---
