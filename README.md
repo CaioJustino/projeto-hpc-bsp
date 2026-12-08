@@ -30,7 +30,7 @@ Por não haver dependência intra-iteração entre as linhas, o algoritmo possui
 * **Formato CSR:** Armazena apenas os elementos não-nulos (`row_ptr`, `col_idx`, `values`) e um vetor auxiliar da diagonal principal (`diag`).
 * **Vetor $b$ determinístico:** Todas as versões inicializam $x^{(0)} = 0$ e geram em memória o mesmo vetor $b$ inteiro (semente fixa `42` no intervalo $[-100, 100]$), sem arquivos auxiliares externos.
 * **Critério de parada:** Variação escalada (`TOL`) ou limite de iterações (`MAX_ITER`).
-* **Métricas coletadas:** Tempo de I/O (leitura e montagem CSR), tempo de comunicação MPI (`MPI+OpenMP`), tempo de transferência CPU $\leftrightarrow$ GPU (`OpenMP GPU` e `CUDA`), tempo do solver, MFlops/s e resíduo real $\|Ax - b\|_\infty$, salvos em CSV na pasta `results/`.
+* **Métricas coletadas:** Tempo de I/O (leitura e montagem CSR), tempo de comunicação MPI (`MPI+OpenMP`), tempo de transferência CPU - GPU (`OpenMP GPU` e `CUDA`), tempo do solver, MFlops/s e resíduo real $\|Ax - b\|_\infty$, salvos em CSV na pasta `results/`.
 
 ---
 
@@ -164,4 +164,4 @@ O script gera `results/resumo_comparativo.csv` e 6 gráficos em `results/plots/`
 * `03_escalabilidade_forte_mpi_omp.png` — Escalabilidade forte e eficiência paralela no `MPI+OpenMP`;
 * `04_escalabilidade_fraca.png` — Escalabilidade fraca e sensibilidade ao tamanho da matriz;
 * `05_overhead_comunicacao_mpi.png` — Decomposição computação vs. comunicação MPI;
-* `06_gpu_omp_vs_cuda_transferencia.png` — OpenMP-GPU vs. CUDA e peso da transferência CPU $\leftrightarrow$ GPU.
+* `06_gpu_omp_vs_cuda_transferencia.png` — OpenMP-GPU vs. CUDA e peso da transferência CPU - GPU.
