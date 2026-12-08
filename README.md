@@ -69,8 +69,8 @@ projeto-hpc-bsp/
 │   │   ├── rhs.c
 │   │   └── utils.c
 │   ├── methods/
-│   │   └── gauss_jacobi_seq.c
-│   ├── mpi_omp/
+│   │   ├── gauss_jacobi_seq.c
+│   │   └── gauss_jacobi_mpi_omp.c
 │   ├── omp_gpu/
 │   └── cuda/
 ├── bin/
@@ -165,8 +165,19 @@ A execução dos experimentos no supercomputador é gerenciada pelo **SLURM**. S
 
 * **Versão Híbrida (MPI + OpenMP):**
   ```bash
-  sbatch scripts/job_mpi_omp.sh
+  mkdir -p output errors
+  sbatch --export=ALL,MATRIX=0 scripts/job_mpi_omp.sh
   ```
+  O padrão é 1 nó, 4 processos e 8 threads por processo. Para outra configuração, passe `--nodes`, `--ntasks` e `--cpus-per-task` ao `sbatch`. O CSV fica em `results/results_mpi_omp.csv`, com as colunas `processos` e `threads`.
+
+  Fora do Slurm:
+
+  ```bash
+  make mpi data
+  OMP_NUM_THREADS=2 METHOD=1 MATRIX=0 mpirun -np 4 ./bin/gauss_jacobi_mpi_omp
+  ```
+
+  Cada iteração é um superpasso BSP: as threads calculam o bloco de linhas do processo (blocos equilibrados por entradas não-nulas), `MPI_Allgatherv` distribui o novo $x$ e `MPI_Allreduce` obtém o critério de parada. A matriz inteira é replicada em todos os processos.
 
 * **Versão OpenMP Offloading (GPU):**
   ```bash
