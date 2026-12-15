@@ -1,191 +1,118 @@
-# Paralelização do método de Gauss-Jacobi (BSP - HPC)
+# Gauss–Jacobi para matrizes esparsas
 
-O projeto implementa e compara quatro versões de **Gauss-Jacobi** para sistemas lineares esparsos ($Ax = b$). As versões sequencial, MPI + OpenMP, OpenMP em GPU e CUDA usam matrizes em **CSR (*Compressed Sparse Row*)** e seguem o modelo **BSP (*Bulk Synchronous Parallel*)**.
+Implementação e avaliação de quatro versões de **Gauss–Jacobi** para resolver sistemas lineares esparsos ($Ax=b$) em **CSR** (*Compressed Sparse Row*). O projeto compara o sequencial, MPI + OpenMP na CPU, OpenMP em GPU e CUDA usando o modelo **BSP** (*Bulk Synchronous Parallel*).
 
-Projeto desenvolvido para a disciplina de **Computação de Alto Desempenho (CAD)** com execução e avaliação experimental no supercomputador do **NPAD/UFRN**.
+Trabalho da disciplina de Computação de Alto Desempenho da UFRN, com medições no NPAD. Esta branch é a versão de **João Lucas (JJoaoll)** para a entrega do projeto em grupo.
 
-Esta branch reúne a versão de **João Lucas (JJoaoll)** para a entrega do projeto em grupo.
+## Início rápido
 
----
+Com GCC, GNU Make e gzip disponíveis, rode um teste de oito iterações na matriz `add20` a partir da raiz do repositório.
 
-## Sumário
+```bash
+make all data/add20.mtx
+METHOD=0 MATRIX=2 FIXED_ITERATIONS=8 RESULT_CSV=results/teste_rapido.csv ./bin/gauss_jacobi_seq
+```
 
-- [Relatório e resultados](#relatório-e-resultados)
-- [Visão geral do problema](#visão-geral-do-problema)
-- [Estrutura do projeto](#estrutura-do-projeto)
-- [Conjunto de dados (suíte de matrizes)](#conjunto-de-dados-suíte-de-matrizes)
-- [Compilação](#compilação)
-- [Execução local](#execução-local)
-- [Execução no NPAD (SLURM)](#execução-no-npad-slurm)
+A execução exibe o status `ITERAÇÕES FIXAS` e grava os tempos e o resíduo em `results/teste_rapido.csv`. Para executar por tolerância, retire `FIXED_ITERATIONS=8`.
 
----
+[Resultados](#relatório-e-resultados) · [Matrizes](#matrizes) · [Compilação e execução](#compilação-e-execução) · [Campanha no NPAD](#campanha-no-npad) · [Método e código](#método-e-código)
 
 ## Relatório e resultados
 
-A campanha no NPAD registrou **153 execuções válidas em 51 configurações**, com três repetições por configuração. O relatório apresenta os tempos dos solvers, as curvas de escalabilidade e a validação numérica.
+A campanha no NPAD registrou **153 execuções válidas em 51 configurações**, com três repetições por configuração. Em `thermal2`, o solver OpenMP em GPU atingiu **39,48×** de aceleração sobre o sequencial da mesma partição GPU, pela mediana do tempo de 1.000 iterações. Em `add20`, os dois solvers GPU levaram mais tempo que o sequencial de referência para essa matriz.
+
+![Aceleração de MPI + OpenMP, OpenMP em GPU e CUDA sobre o sequencial para as quatro matrizes, medida no solver e de ponta a ponta](relatorio/figuras/04_speedup_sobre_sequencial.png)
+
+O gráfico usa como referência o sequencial rodando na CPU de cada partição, `amd-512` para MPI + OpenMP e `gpu-4-a100` para os dois solvers em GPU. O tempo de ponta a ponta soma o tempo do solver, a leitura da matriz, a conversão para CSR e a leitura do vetor $b$.
 
 - [Relatório final em PDF](relatorio/Relatorio_Gauss_Jacobi_NPAD.pdf)
-- [15 gráficos em PNG](relatorio/figuras) e [pacote ZIP dos gráficos](relatorio/Graficos_Gauss_Jacobi_NPAD.zip)
-- [Dados da campanha em ZIP](dados%20dos%20resultados.zip) com o manifesto, os resultados por execução, as tabelas consolidadas e os logs. As tabelas estão em `results/npad/run.edxnudqh/` dentro do pacote.
+- [Gráficos em PNG](relatorio/figuras) e [pacote ZIP com os 15 gráficos](relatorio/Graficos_Gauss_Jacobi_NPAD.zip)
+- [Dados da campanha em ZIP](dados%20dos%20resultados.zip)
 - [Resultados da campanha sequencial anterior](resultados_seq.csv)
 - [Enunciado do projeto](Projeto_Final.pptx-1.pdf)
 
-## Visão Geral do Problema
+### Reproduzir as tabelas da campanha arquivada
 
-O método de **Gauss-Jacobi** calcula a aproximação de cada incógnita $x_i^{(k+1)}$ exclusivamente a partir dos valores da iteração imediatamente anterior $x^{(k)}$:
+O ZIP contém o manifesto, as medições por execução e os logs. Com Python 3.8 ou superior, é possível refazer a consolidação a partir dessas medições em qualquer máquina.
 
-$$x_i^{(k+1)} = \frac{1}{A_{ii}} \left( b_i - \sum_{j \neq i} A_{ij} x_j^{(k)} \right)$$
-
-Essa formulação confere **elevado paralelismo intrínseco**, pois o cálculo de cada linha é independente durante o superpasso de computação, sem condições de corrida.
-
-### Características da implementação
-
-* **Formato CSR (*Compressed Sparse Row*).** Os vetores `values`, `col_idx` e `row_ptr` representam as entradas da matriz, e `diag` guarda a diagonal principal.
-
-* **Vetor de termos independentes.** Cada matriz tem um vetor $b$ sorteado uma vez e salvo em `data/bs/`. O programa lê esse vetor no início de cada execução e usa $x^{(0)}=0$.
-
-* **Critério de parada.** As quatro versões usam a variação escalada $\|x^{(k+1)} - x^{(k)}\|_\infty / \max(1, \|x^{(k+1)}\|_\infty)$. Por padrão, o solver para abaixo de $10^{-12}$ ou ao alcançar 1 bilhão de iterações. Uma variação infinita ou indefinida encerra a execução com o status `FALHA NUMÉRICA`.
-
-* **Validação numérica.** O relatório registra a variação entre iterações e calcula o resíduo final $\|Ax-b\|_\infty$ depois do solver.
-
----
-
-## Estrutura do Projeto
-
-```text
-projeto-hpc-bsp/
-├── Makefile
-├── README.md
-├── .gitignore
-├── data/
-│   ├── bcsstk21.mtx.gz
-│   ├── memplus.mtx.gz
-│   ├── add20.mtx.gz
-│   ├── thermal2.mtx.gz
-│   └── bs/
-│       ├── bcsstk21.mtx
-│       ├── memplus.mtx
-│       ├── add20.mtx
-│       └── thermal2.mtx
-├── include/
-│   ├── benchmark.h
-│   ├── csr_matrix.h
-│   ├── env.h
-│   ├── methods.h
-│   ├── rhs.h
-│   └── utils.h
-├── src/
-│   ├── main.c
-│   ├── common/
-│   │   ├── benchmark.c
-│   │   ├── csr_matrix.c
-│   │   ├── env.c
-│   │   ├── rhs.c
-│   │   └── utils.c
-│   ├── methods/
-│   │   ├── gauss_jacobi_seq.c
-│   │   ├── gauss_jacobi_mpi_omp.c
-│   │   ├── gauss_jacobi_omp_gpu.c
-│   │   └── gauss_jacobi_cuda.cu
-├── bin/
-├── scripts/
-│   ├── job_seq.sh
-│   ├── job_seq_suite.sh
-│   ├── submit_seq_suite.sh
-│   ├── job_npad.sh
-│   └── npad_suite.py
-├── relatorio/
-│   ├── Relatorio_Gauss_Jacobi_NPAD.pdf
-│   ├── Graficos_Gauss_Jacobi_NPAD.zip
-│   └── figuras/
-├── output/
-├── errors/
-└── results/
+```bash
+python3 -m zipfile -e 'dados dos resultados.zip' campanha-npad
+python3 scripts/npad_suite.py collect campanha-npad/results/npad/run.edxnudqh
 ```
 
----
+O comando recria `resultados.csv`, `resumo.csv` e `pendencias.csv` no diretório extraído e informa quantas execuções são válidas.
 
-## Conjunto de Dados (Suíte de Matrizes)
+## Matrizes
 
-As matrizes utilizadas no projeto provêm dos repositórios *NIST Matrix Market* e *SuiteSparse*:
+Use `MATRIX` para escolher uma das quatro entradas da campanha.
 
 | ID (`MATRIX`) | Matriz | Dimensão ($N$) | Entradas no CSR | Densidade no CSR | Aplicação |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| 0 | `bcsstk21.mtx` | 3.600 | 26.600 | 0,205% | Rigidez estrutural (validação rápida) |
+| 0 | `bcsstk21.mtx` | 3.600 | 26.600 | 0,205% | Rigidez estrutural |
 | 1 | `memplus.mtx` | 17.758 | 126.150 | 0,040% | Simulação de circuito de memória |
 | 2 | `add20.mtx` | 2.395 | 17.319 | 0,302% | Circuito somador de 20 bits |
-| 3 | `thermal2.mtx` | 1.228.045 | 8.580.313 | 0,0005% | Problema térmico não-estruturado em grande escala |
+| 3 | `thermal2.mtx` | 1.228.045 | 8.580.313 | 0,00057% | Problema térmico não estruturado |
 
-### Preparação das matrizes e vetores
+O alvo `make data` descompacta as quatro matrizes em `data/`. Os vetores $b$ já estão em `data/bs/` com os mesmos nomes. Por exemplo, `MATRIX=2` lê `data/add20.mtx` e `data/bs/add20.mtx`.
 
-Os arquivos compactados das quatro matrizes ficam em `data/`. Execute `make data` para gerar as matrizes `.mtx`. Os vetores já estão salvos em `data/bs/` com os mesmos nomes das matrizes. Por exemplo, `MATRIX=2` usa `data/add20.mtx` com `data/bs/add20.mtx`.
+Os valores de $b$ foram sorteados uniformemente entre `-100` e `100`, inclusive, com `random.Random(42)` do Python na ordem dos IDs da tabela. Todas as versões reutilizam esses vetores.
 
-Cada vetor foi sorteado uniformemente entre os inteiros de `-100` a `100`, inclusive, com `random.Random(42)` em Python na ordem dos IDs da tabela. O formato é Matrix Market `array integer general`, com dimensão `N 1` e um inteiro por linha. A compilação e as execuções reutilizam os arquivos salvos.
-
-O CSR inclui as entradas explicitamente armazenadas, inclusive zeros.
+O número de entradas no CSR conta os zeros explícitos e, nas matrizes simétricas, o espelhamento das entradas fora da diagonal.
 
 - NIST Matrix Market — [bcsstk21](https://math.nist.gov/MatrixMarket/data/Harwell-Boeing/bcsstruc3/bcsstk21.html), [memplus](https://math.nist.gov/MatrixMarket/data/misc/hamm/memplus.html) e [add20](https://math.nist.gov/MatrixMarket/data/misc/hamm/add20.html).
 - SuiteSparse Matrix Collection — [thermal2](https://sparse.tamu.edu/Schmid/thermal2).
 
----
-
-## Compilação
-
-Para compilar o sequencial e preparar os dados, use GCC, GNU Make e gzip.
+## Compilação e execução
 
 ```bash
-# Compilar o sequencial e preparar os dados
+# Sequencial e as quatro matrizes
 make all data
 
-# Compilar as quatro versões
+# Quatro versões e matrizes, com todos os compiladores disponíveis
 make variants data
-
-# Limpar executáveis gerados
-make clean
 ```
 
-Os alvos `mpi_omp`, `omp_gpu` e `cuda` compilam cada versão avulsa. Por padrão, eles usam
-`mpicc` com suporte a OpenMP, `nvc` com offload e `nvcc`, respectivamente. Use os módulos
-que disponibilizam esses compiladores no ambiente de submissão do NPAD. Os compiladores
-e flags podem ser configurados por `MPICC`, `NVCC`, `OMP_GPU_CC`, `MPI_CFLAGS`,
-`CUDA_CFLAGS` e `OMP_GPU_CFLAGS`. O alvo `variants` usa `GPU_ARCH=80` por padrão.
+Para compilar uma versão individualmente, use o alvo correspondente. Os CSVs de execuções avulsas ficam em `results/`.
 
----
+| `METHOD` | Versão | Alvo do Make | Compilador padrão | Executável em `bin/` | CSV padrão |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| 0 | Sequencial | `all` | `gcc` | `gauss_jacobi_seq` | `results_seq_b.csv` |
+| 1 | MPI + OpenMP | `mpi_omp` | `mpicc` com OpenMP | `gauss_jacobi_mpi_omp` | `results_mpi_omp.csv` |
+| 2 | OpenMP em GPU | `omp_gpu` | `nvc` com offload | `gauss_jacobi_omp_gpu` | `results_omp_gpu.csv` |
+| 3 | CUDA | `cuda` | `nvcc` | `gauss_jacobi_cuda` | `results_cuda.csv` |
 
-## Execução local
+Os alvos de GPU usam `GPU_ARCH=80` por padrão para a NVIDIA A100. Para recompilar com outra arquitetura, use um novo `BIN_DIR` ou execute `make clean` antes de compilar. O Makefile também permite ajustar os compiladores e as flags por `MPICC`, `NVCC`, `OMP_GPU_CC`, `MPI_CFLAGS`, `CUDA_CFLAGS` e `OMP_GPU_CFLAGS`.
 
-Na raiz do projeto, prepare os dados e rode o sequencial com o ID da matriz da tabela.
+Com os executáveis compilados e as matrizes preparadas, rode da raiz do projeto. As versões de GPU exigem um dispositivo e um driver compatíveis.
 
 ```bash
-make all data
-METHOD=0 MATRIX=0 ./bin/gauss_jacobi_seq
+METHOD=1 MATRIX=2 OMP_NUM_THREADS=2 mpirun -np 2 ./bin/gauss_jacobi_mpi_omp
+METHOD=2 MATRIX=2 ./bin/gauss_jacobi_omp_gpu
+METHOD=3 MATRIX=2 ./bin/gauss_jacobi_cuda
 ```
 
-Use o `METHOD` correspondente ao executável que foi compilado.
+| Variável | Uso |
+| :--- | :--- |
+| `METHOD` | ID da versão correspondente ao executável. |
+| `MATRIX` | ID de uma matriz da suíte. |
+| `MATRIX_PATH` e `RHS_PATH` | Caminhos de entradas próprias. Use as duas variáveis em vez de `MATRIX`. |
+| `FIXED_ITERATIONS` | Inteiro positivo para definir o número de passos de uma execução. |
+| `RESULT_CSV` | Caminho do CSV em um diretório existente. Execuções que usam o mesmo formato de CSV acrescentam uma linha por vez. |
 
-| `METHOD` | Versão | Executável em `bin/` | CSV padrão em `results/` |
-| :---: | :--- | :--- | :--- |
-| 0 | Sequencial | `gauss_jacobi_seq` | `results_seq_b.csv` |
-| 1 | MPI + OpenMP | `gauss_jacobi_mpi_omp` | `results_mpi_omp.csv` |
-| 2 | OpenMP em GPU | `gauss_jacobi_omp_gpu` | `results_omp_gpu.csv` |
-| 3 | CUDA | `gauss_jacobi_cuda` | `results_cuda.csv` |
+Para entradas próprias, use uma matriz quadrada em formato Matrix Market `coordinate`, com entradas numéricas e diagonal finita de magnitude pelo menos $10^{-15}$. O vetor $b$ usa o cabeçalho `%%MatrixMarket matrix array integer general`, dimensão `N 1` e um inteiro entre `-100` e `100` por linha.
 
-```bash
-METHOD=1 MATRIX=0 OMP_NUM_THREADS=2 mpirun -np 2 ./bin/gauss_jacobi_mpi_omp
-METHOD=2 MATRIX=0 ./bin/gauss_jacobi_omp_gpu
-METHOD=3 MATRIX=0 ./bin/gauss_jacobi_cuda
-```
+## Campanha no NPAD
 
-Cada chamada roda o solver uma vez. Para usar entradas próprias no formato Matrix Market, informe juntos `MATRIX_PATH` e `RHS_PATH` no lugar de `MATRIX`. Defina `FIXED_ITERATIONS` com um inteiro positivo para executar uma quantidade fixa de passos e use `RESULT_CSV` para escolher outro arquivo de saída.
-
-O CSV registra as iterações, o status de parada, a variação absoluta e escalada e o resíduo $\|Ax-b\|_\infty$. O tempo total soma a leitura e montagem de $A$, a leitura de $b$ e o tempo do solver.
-
-## Execução no NPAD (SLURM)
-
-A campanha compila e submete as quatro versões. Execute na raiz do projeto no nó de login do NPAD,
-com Python 3.8 ou superior e os compiladores descritos acima disponíveis.
+No nó de login do NPAD, carregue os módulos que disponibilizam os compiladores da tabela e use Python 3.8 ou superior. O teste curto usa oito iterações em `add20` e inclui uma referência sequencial na partição GPU.
 
 ```bash
+# Mostrar o plano da campanha
+python3 scripts/npad_suite.py submit --dry-run
+
+# Submeter o teste curto das quatro versões
+python3 scripts/npad_suite.py submit --smoke
+
+# Submeter a campanha completa
 python3 scripts/npad_suite.py submit
 ```
 
@@ -206,12 +133,6 @@ quando a partição for alterada. As partições publicadas pelo NPAD constam na
 - **Repetições.** Cada configuração roda três vezes. `--repetitions 10` altera a quantidade
   de repetições e `--iterations` altera os passos de `thermal2` e da escala fraca.
 
-```bash
-# Exibir o plano ou submeter uma amostra curta das quatro versões
-python3 scripts/npad_suite.py submit --dry-run
-python3 scripts/npad_suite.py submit --smoke
-```
-
 O Slurm inicia a coleta quando os arrays da campanha terminam. Em `results/npad/run.XXXXXX/`,
 `resultados.csv` registra cada execução prevista, `resumo.csv` traz tempos, speedups e
 eficiência, e `pendencias.csv` identifica casos sem um resultado utilizável. Os arquivos
@@ -231,44 +152,53 @@ Se precisar consolidar novamente, use o caminho impresso na submissão.
 python3 scripts/npad_suite.py collect results/npad/run.XXXXXX
 ```
 
-### Jobs sequenciais avulsos
-
-* **Versão Sequencial (Baseline):**
-  ```bash
-  make all data
-  sbatch --export=ALL,METHOD=0,MATRIX=0 scripts/job_seq.sh
-  ```
-
-* **Campanha sequencial no `amd-3tb`:**
-  ```bash
-  bash scripts/submit_seq_suite.sh
-  ```
-  O script prepara os dados, compila uma vez e submete um array de 40 tarefas ao Slurm. Cada matriz roda 10 vezes, com até quatro tarefas simultâneas. Cada tarefa usa um núcleo, solicita 2 GB de RAM e tem limite de seis horas. A fila continua depois de sair do SSH, e a campanha inteira pode atravessar vários dias. O Slurm pode reenfileirar uma tarefa após uma falha de nó. Nesse caso, a execução reinicia do começo se ainda não houver um CSV completo.
-
-  O comando imprime o ID do array e o diretório em `results/seq-suite/`. Ele copia os vetores $b$ para esse diretório na submissão, e as dez repetições de cada matriz usam a mesma cópia. Os logs ficam nesse diretório em `slurm-<ID>_<tarefa>.out` e `.err`. Cada repetição concluída grava seu próprio `matrix-<MATRIX>/rep-<1 a 10>/results_seq.csv`.
-
-  Use `sacct -X -j ID_DO_ARRAY --format=JobID,State,Elapsed,Timelimit,NodeList` para conferir o estado de cada tarefa. Se uma tarefa exceder o tempo, você pode submeter só o índice dela no mesmo diretório. Por exemplo, para reenviar a tarefa `17` com 12 horas, se a partição e sua conta permitirem:
-
-  ```bash
-  run_dir="$PWD/results/seq-suite/run.XXXXXX"  # Use o diretório impresso na submissão.
-  sbatch --chdir="$run_dir" --array=17 --time=12:00:00 "$run_dir/job_seq_suite.sh"
-  ```
-
----
-
 ### Monitoramento da fila
 
+Substitua o ID de exemplo pelo que o Slurm retornou. Na campanha completa, os arquivos `.out` e `.err` ficam no subdiretório `logs/` da campanha.
+
 ```bash
-# Verificar status dos jobs em execução na fila
-squeue -u $USER
-
-# Cancelar um job em execução
-scancel <JOB_ID>
-
-# Acompanhar a saída de um job em tempo real
-tail -f output/<JOB_ID>.out
+job_id=123456
+squeue -u "$USER"
+sacct -X -j "$job_id" --format=JobID,State,Elapsed,Timelimit,NodeList
 ```
 
----
+### Jobs sequenciais avulsos
 
-**Discentes:** Caio Justino, João Lucas e Liriel Felix.
+```bash
+# Submeter um job sequencial
+make all data
+sbatch --export=ALL,METHOD=0,MATRIX=0 scripts/job_seq.sh
+
+# Submeter a campanha sequencial na partição amd-3tb
+bash scripts/submit_seq_suite.sh
+```
+
+Os logs do job avulso ficam em `output/` e `errors/`. A campanha sequencial é um array de 40 tarefas, com 10 repetições por matriz e até quatro tarefas simultâneas. Cada tarefa usa um núcleo, 2 GB de RAM e tem limite de seis horas.
+
+O script informa o ID do array e o diretório em `results/seq-suite/`. As repetições de cada matriz usam a mesma cópia do vetor $b$. O diretório contém os logs do Slurm e um CSV por repetição concluída, em `matrix-<MATRIX>/rep-<N>/results_seq.csv`.
+
+Para reenviar somente uma tarefa que atingiu o limite de tempo, use o diretório da submissão original e ajuste o índice e o limite conforme os recursos da partição.
+
+```bash
+run_dir="$PWD/results/seq-suite/run.XXXXXX"
+sbatch --chdir="$run_dir" --array=17 --time=12:00:00 "$run_dir/job_seq_suite.sh"
+```
+
+## Método e código
+
+Cada superpasso calcula $x^{(k+1)}$ a partir do vetor $x^{(k)}$. As linhas podem ser calculadas em paralelo porque todas leem os valores da iteração anterior.
+
+$$x_i^{(k+1)} = \frac{1}{A_{ii}}\left(b_i - \sum_{j \ne i} A_{ij}x_j^{(k)}\right)$$
+
+As quatro versões partem de $x^{(0)}=0$. Por padrão, param quando a variação escalada $\|x^{(k+1)}-x^{(k)}\|_\infty / \max(1,\|x^{(k+1)}\|_\infty)$ fica abaixo de $10^{-12}$ ou ao atingir 1 bilhão de iterações. O CSV registra o motivo da parada, a variação final e o resíduo $\|Ax-b\|_\infty$, calculado após a medição do solver. Uma variação ou um resíduo com valor infinito ou indefinido gera o status `FALHA NUMÉRICA`.
+
+| Implementação | Distribuição do trabalho |
+| :--- | :--- |
+| [Sequencial](src/methods/gauss_jacobi_seq.c) | Uma thread percorre todas as linhas do CSR. |
+| [MPI + OpenMP](src/methods/gauss_jacobi_mpi_omp.c) | Os processos MPI recebem blocos de linhas. As threads OpenMP calculam as linhas locais e as coletivas MPI distribuem o novo vetor e combinam os máximos de parada. |
+| [OpenMP em GPU](src/methods/gauss_jacobi_omp_gpu.c) | Uma região `target` calcula as linhas na GPU e reduz os máximos de parada a cada passo. |
+| [CUDA](src/methods/gauss_jacobi_cuda.cu) | Um kernel calcula as linhas e outro reduz os máximos parciais dos blocos. |
+
+A leitura de dados, o CSR e a geração dos CSVs estão em [src/common/](src/common), com as interfaces em [include/](include). A automação da campanha, os jobs e a coleta estão em [scripts/](scripts).
+
+**Discentes** · Caio Justino, João Lucas e Liriel Felix.
