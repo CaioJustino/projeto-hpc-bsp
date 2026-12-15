@@ -8,3 +8,4 @@
 /errors
 /results/*.csv
 /results/seq-suite/
+/results/npad/

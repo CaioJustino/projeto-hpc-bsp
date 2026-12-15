@@ -1,4 +1,5 @@
 #include "csr_matrix.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,7 +39,9 @@ int load_matrix_market_csr(const char *filename, CSRMatrix *mat) {
     }
 
     int rows, cols, entries;
-    if (sscanf(line, "%d %d %d", &rows, &cols, &entries) != 3) {
+    if (sscanf(line, "%d %d %d", &rows, &cols, &entries) != 3 ||
+        rows <= 0 || rows == INT_MAX || cols <= 0 || entries <= 0 ||
+        (is_symmetric && (rows != cols || entries > INT_MAX / 2))) {
         fprintf(stderr, "Erro ao ler as dimensões da matriz.\n");
         fclose(f);
         return -1;
@@ -65,7 +68,14 @@ int load_matrix_market_csr(const char *filename, CSRMatrix *mat) {
     for (int k = 0; k < entries; k++) {
         int r, c;
         double v;
-        if (fscanf(f, "%d %d %lf", &r, &c, &v) != 3) break;
+        if (fscanf(f, "%d %d %lf", &r, &c, &v) != 3 || r < 1 || r > rows || c < 1 || c > cols) {
+            fprintf(stderr, "Entrada %d inválida ou ausente em '%s'.\n", k + 1, filename);
+            free(coo_r);
+            free(coo_c);
+            free(coo_v);
+            fclose(f);
+            return -1;
+        }
         r--;
         c--;
 
